@@ -1,0 +1,6 @@
+--- a/xioca/bot/events.py
++++ b/xioca/bot/events.py
+@@
+-        if user_id not in {owner_id, *allowed}:
++        is_captcha_callback = bool(call.data and call.data.startswith("xcap:"))
++        if user_id not in {owner_id, *allowed} and not is_captcha_callback:
