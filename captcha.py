@@ -193,9 +193,9 @@ class CaptchaMod(loader.Module):
         mention = f'<a href="tg://user?id={user_id}">участник</a>'
         correct_number = int(session["correct"]) + 1
         text = (
-            "🛡 <b>Проверка нового участника</b>\\n\\n"
+            "🛡 <b>Проверка нового участника</b>\n\n"
             f"{mention}, нажмите кнопку <b>№{correct_number}</b>, "
-            "чтобы получить возможность писать в чат.\\n"
+            "чтобы получить возможность писать в чат.\n"
             f"Ошибок: <b>{session['errors']}/{self.MAX_ERRORS}</b>."
         )
         buttons = []
@@ -328,8 +328,8 @@ class CaptchaMod(loader.Module):
 
         self._set_chat_enabled(chat_id, True)
         return await message.reply(
-            "🟢 <b>Капча включена</b>\\n"
-            f"Чат: <code>{chat_id}</code> ({chat.title or 'без названия'}).\\n"
+            "🟢 <b>Капча включена</b>\n"
+            f"Чат: <code>{chat_id}</code> ({chat.title or 'без названия'}).\n"
             "Новые участники будут проходить проверку."
         )
 
@@ -368,9 +368,9 @@ class CaptchaMod(loader.Module):
             self._save_sessions(sessions)
 
         result = (
-            "⚪ <b>Капча выключена</b>\\n"
-            f"Чат: <code>{chat_id}</code> ({chat.title or 'без названия'}).\\n"
-            f"Снято активных проверок: {restored}.\\n"
+            "⚪ <b>Капча выключена</b>\n"
+            f"Чат: <code>{chat_id}</code> ({chat.title or 'без названия'}).\n"
+            f"Снято активных проверок: {restored}.\n"
         )
         if failed:
             result += f"Не удалось восстановить права: {failed}."
