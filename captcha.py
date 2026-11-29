@@ -191,10 +191,11 @@ class CaptchaMod(loader.Module):
         chat_id = int(session["chat_id"])
         user_id = int(session["user_id"])
         mention = f'<a href="tg://user?id={user_id}">участник</a>'
+        correct_number = int(session["correct"]) + 1
         text = (
-            "🛡 <b>Проверка нового участника</b>\n\n"
-            f"{mention}, чтобы получить возможность писать в чат, "
-            "нажмите правильную кнопку из восьми.\n"
+            "🛡 <b>Проверка нового участника</b>\\n\\n"
+            f"{mention}, нажмите кнопку <b>№{correct_number}</b>, "
+            "чтобы получить возможность писать в чат.\\n"
             f"Ошибок: <b>{session['errors']}/{self.MAX_ERRORS}</b>."
         )
         buttons = []
