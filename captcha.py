@@ -49,6 +49,30 @@ class CaptchaMod(loader.Module):
     def _save_sessions(self, sessions):
         self.db.set(self.NAMESPACE, "sessions", sessions)
 
+    def _enabled_chats(self):
+        # Пустой список — безопасное состояние по умолчанию: модуль выключен везде.
+        return {int(chat_id) for chat_id in (
+            self.db.get(self.NAMESPACE, "enabled_chats", []) or []
+        )}
+
+    def _set_chat_enabled(self, chat_id, enabled):
+        chats = self._enabled_chats()
+        if enabled:
+            chats.add(int(chat_id))
+        else:
+            chats.discard(int(chat_id))
+        self.db.set(self.NAMESPACE, "enabled_chats", sorted(chats))
+
+    @staticmethod
+    def _target_chat_id(message, args):
+        value = (args or "").strip()
+        if not value:
+            return int(message.chat.id)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise ValueError("Укажите корректный числовой ID чата.")
+
     @staticmethod
     def _key(chat_id, user_id):
         return f"{chat_id}:{user_id}"
@@ -116,6 +140,8 @@ class CaptchaMod(loader.Module):
         if not message or not message.new_chat_members:
             return
         if message.chat.type not in (enums.ChatType.GROUP, enums.ChatType.SUPERGROUP):
+            return
+        if message.chat.id not in self._enabled_chats():
             return
 
         for member in message.new_chat_members:
@@ -290,6 +316,81 @@ class CaptchaMod(loader.Module):
                 show_alert=True,
             )
 
+
+    async def captcha_on_cmd(self, app: Client, message: types.Message, args: str):
+        """Включить капчу в текущем чате или по ID: captcha_on [chat_id]."""
+        try:
+            chat_id = self._target_chat_id(message, args)
+            chat = await app.get_chat(chat_id)
+        except Exception as error:
+            return await message.reply(f"Не удалось определить чат: {error}")
+
+        self._set_chat_enabled(chat_id, True)
+        return await message.reply(
+            "🟢 <b>Капча включена</b>\\n"
+            f"Чат: <code>{chat_id}</code> ({chat.title or 'без названия'}).\\n"
+            "Новые участники будут проходить проверку."
+        )
+
+    async def captcha_off_cmd(self, app: Client, message: types.Message, args: str):
+        """Выключить капчу в текущем чате или по ID: captcha_off [chat_id]."""
+        try:
+            chat_id = self._target_chat_id(message, args)
+            chat = await app.get_chat(chat_id)
+        except Exception as error:
+            return await message.reply(f"Не удалось определить чат: {error}")
+
+        self._set_chat_enabled(chat_id, False)
+        restored = 0
+        failed = 0
+        async with self._lock:
+            sessions = self._sessions()
+            for key, session in list(sessions.items()):
+                if int(session.get("chat_id", 0)) != chat_id:
+                    continue
+                try:
+                    await app.restrict_chat_member(
+                        chat_id,
+                        int(session["user_id"]),
+                        permissions=self._permissions_from_data(
+                            session.get("default_permissions")
+                        ),
+                    )
+                    sessions.pop(key, None)
+                    restored += 1
+                except Exception:
+                    failed += 1
+                    logging.exception(
+                        "Не удалось восстановить права участника %s при выключении капчи",
+                        session.get("user_id"),
+                    )
+            self._save_sessions(sessions)
+
+        result = (
+            "⚪ <b>Капча выключена</b>\\n"
+            f"Чат: <code>{chat_id}</code> ({chat.title or 'без названия'}).\\n"
+            f"Снято активных проверок: {restored}.\\n"
+        )
+        if failed:
+            result += f"Не удалось восстановить права: {failed}."
+        else:
+            result += "Новые участники больше не будут проверяться."
+        return await message.reply(result)
+
+    async def captcha_status_cmd(self, app: Client, message: types.Message, args: str):
+        """Показать состояние капчи: captcha_status [chat_id]."""
+        try:
+            chat_id = self._target_chat_id(message, args)
+            chat = await app.get_chat(chat_id)
+        except Exception as error:
+            return await message.reply(f"Не удалось определить чат: {error}")
+        enabled = chat_id in self._enabled_chats()
+        state = "<b>включена</b> 🟢" if enabled else "<b>выключена</b> ⚪"
+        return await message.reply(
+            f"Состояние капчи для <code>{chat_id}</code> "
+            f"({chat.title or 'без названия'}): {state}."
+        )
+
     @loader.loop(interval=10, autostart=True)
     async def captcha_retry_worker(self):
         if not self.app:
@@ -298,10 +399,13 @@ class CaptchaMod(loader.Module):
         async with self._lock:
             now = int(time.time())
             sessions = self._sessions()
+            enabled_chats = self._enabled_chats()
             due = [
                 (key, session)
                 for key, session in sessions.items()
-                if int(session.get("retry_at", 0)) and int(session["retry_at"]) <= now
+                if int(session.get("chat_id", 0)) in enabled_chats
+                and int(session.get("retry_at", 0))
+                and int(session["retry_at"]) <= now
             ]
 
             for key, session in due:
